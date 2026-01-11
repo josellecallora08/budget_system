@@ -14,6 +14,9 @@ A comprehensive FastAPI application for managing personal budgets with salary tr
   - Deductions breakdown
   - Yearly comparisons
   - Category expense trends
+- **AI Budget Analysis**: Get personalized budget feedback and expense suggestions using Groq AI
+  - Budget assessment and recommendations
+  - Suggestions for expenses you might have forgotten
 
 ## Tech Stack
 
@@ -61,7 +64,10 @@ CREATE DATABASE budget_system;
 ```env
 DATABASE_URL=postgresql://postgres:1234@localhost:5432/budget_system
 SECRET_KEY=your-secret-key-here
+GROQ_API_KEY=your-groq-api-key-here
 ```
+
+**Note:** The `GROQ_API_KEY` is optional but required for the AI Budget Analysis feature. Get your API key from [Groq Console](https://console.groq.com/).
 
 **Default Database Configuration:**
 - Database: `budget_system`
@@ -119,6 +125,11 @@ The API will be available at `http://localhost:8000`
 - `GET /charts/deductions-breakdown/{salary_id}` - Deductions breakdown for a salary
 - `GET /charts/yearly-comparison?years={year1}&years={year2}` - Compare savings across years
 - `GET /charts/category-expense-trend?category_id={id}&year={year}` - Monthly trend for a category
+
+### Salary Computation (TRAIN Law)
+- `POST /compute/salary` - Compute salary breakdown with TRAIN Law tax and mandatory benefits
+- `GET /compute/tax-brackets` - Get TRAIN Law tax brackets information
+- `POST /compute/budget-analysis` - Get AI-powered budget analysis and expense suggestions (requires GROQ_API_KEY)
 
 ## Example Usage
 

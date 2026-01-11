@@ -1,16 +1,31 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { computationApi } from '@/lib/api';
 import type { SalaryComputationResponse } from '@/lib/api';
+import { storage } from '@/lib/storage';
 
 export default function Home() {
   const router = useRouter();
   const [grossSalary, setGrossSalary] = useState('');
+  const [paymentFrequency, setPaymentFrequency] = useState<'monthly' | 'semi-monthly' | 'bi-weekly'>('monthly');
   const [result, setResult] = useState<SalaryComputationResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Load saved data from localStorage on mount
+  useEffect(() => {
+    const savedSalary = storage.getGrossSalary();
+    if (savedSalary) {
+      setGrossSalary(savedSalary);
+    }
+
+    const savedResult = storage.getSalaryResult();
+    if (savedResult) {
+      setResult(savedResult);
+    }
+  }, []);
 
   const handleComputeSalary = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -20,9 +35,13 @@ export default function Home() {
     try {
       const computation = await computationApi.computeSalary({
         gross_salary: parseFloat(grossSalary),
+        payment_frequency: paymentFrequency,
         additional_deductions: 0,
       });
       setResult(computation);
+      // Save to localStorage
+      storage.saveSalaryResult(computation);
+      storage.saveGrossSalary(grossSalary);
     } catch (err: any) {
       setError(err.response?.data?.detail || 'Failed to compute salary');
     } finally {
@@ -32,7 +51,8 @@ export default function Home() {
 
   const handleGoToBudget = () => {
     if (result) {
-      sessionStorage.setItem('salaryResult', JSON.stringify(result));
+      // Save to localStorage (already saved in handleComputeSalary, but ensure it's saved)
+      storage.saveSalaryResult(result);
       router.push('/budget');
     }
   };
@@ -76,7 +96,11 @@ export default function Home() {
                     type="number"
                     step="0.01"
                     value={grossSalary}
-                    onChange={(e) => setGrossSalary(e.target.value)}
+                    onChange={(e) => {
+                      setGrossSalary(e.target.value);
+                      // Save to localStorage as user types
+                      storage.saveGrossSalary(e.target.value);
+                    }}
                     required
                     placeholder="30,000"
                     className="w-full pl-10 pr-4 py-4 text-lg border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all bg-gray-50 hover:bg-white"

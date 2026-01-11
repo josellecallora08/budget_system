@@ -13,7 +13,11 @@ class Settings(BaseSettings):
         "postgresql://postgres:1234@localhost:5432/budget_system"
     )
     
-    model_config = SettingsConfigDict(env_file=".env", case_sensitive=False)
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        case_sensitive=False,
+        extra="ignore"  # Ignore extra environment variables not defined in this class
+    )
 
 settings = Settings()
 

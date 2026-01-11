@@ -197,42 +197,97 @@ def compute_withholding_tax(taxable_income: float) -> float:
     return float(monthly_tax.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
 
 
-def compute_salary_breakdown(gross_salary: float, additional_deductions: float = 0.0) -> Dict[str, float]:
+def convert_to_monthly(gross_salary: float, payment_frequency: str) -> float:
+    """
+    Convert gross salary to monthly equivalent
+    
+    Args:
+        gross_salary: Gross salary amount
+        payment_frequency: "monthly", "semi-monthly", or "bi-weekly"
+    
+    Returns:
+        Monthly equivalent gross salary
+    """
+    if payment_frequency == "monthly":
+        return gross_salary
+    elif payment_frequency == "semi-monthly":
+        # Semi-monthly: 2 pay periods per month, so multiply by 2
+        return gross_salary * 2
+    elif payment_frequency == "bi-weekly":
+        # Bi-weekly: 26 pay periods per year, so multiply by 26/12 = 2.1667
+        return gross_salary * Decimal('26') / Decimal('12')
+    else:
+        raise ValueError(f"Invalid payment_frequency: {payment_frequency}. Must be 'monthly', 'semi-monthly', or 'bi-weekly'")
+
+
+def compute_salary_breakdown(
+    gross_salary: float, 
+    payment_frequency: str = "monthly",
+    additional_deductions: float = 0.0
+) -> Dict[str, float]:
     """
     Compute complete salary breakdown with TRAIN law tax and mandatory benefits
     
     Args:
-        gross_salary: Monthly gross salary
+        gross_salary: Gross salary amount for the payment period
+        payment_frequency: Payment frequency ("monthly", "semi-monthly", or "bi-weekly")
         additional_deductions: Any additional deductions (loans, etc.)
     
     Returns:
-        Dictionary with all computed values
+        Dictionary with all computed values (all in per-pay-period amounts)
     """
+    # Convert to monthly equivalent for tax and benefit calculations
+    monthly_gross = convert_to_monthly(gross_salary, payment_frequency)
+    
     gross = Decimal(str(gross_salary))
+    monthly_gross_decimal = Decimal(str(monthly_gross))
     additional = Decimal(str(additional_deductions))
     
-    # Compute mandatory benefits
-    sss = Decimal(str(compute_sss_contribution(float(gross))))
-    philhealth = Decimal(str(compute_philhealth_contribution(float(gross))))
-    pagibig = Decimal(str(compute_pagibig_contribution(float(gross))))
+    # Compute mandatory benefits based on monthly equivalent
+    # Then convert back to per-pay-period amounts
+    monthly_sss = Decimal(str(compute_sss_contribution(float(monthly_gross_decimal))))
+    monthly_philhealth = Decimal(str(compute_philhealth_contribution(float(monthly_gross_decimal))))
+    monthly_pagibig = Decimal(str(compute_pagibig_contribution(float(monthly_gross_decimal))))
     
-    # Total mandatory deductions
+    # Convert monthly benefits to per-pay-period amounts
+    if payment_frequency == "monthly":
+        conversion_factor = Decimal('1')
+    elif payment_frequency == "semi-monthly":
+        conversion_factor = Decimal('1') / Decimal('2')  # Divide by 2
+    elif payment_frequency == "bi-weekly":
+        conversion_factor = Decimal('12') / Decimal('26')  # 12/26
+    else:
+        conversion_factor = Decimal('1')
+    
+    sss = monthly_sss * conversion_factor
+    philhealth = monthly_philhealth * conversion_factor
+    pagibig = monthly_pagibig * conversion_factor
+    
+    # Total mandatory deductions (per pay period)
     total_mandatory = sss + philhealth + pagibig + additional
     
-    # Taxable income (gross salary minus mandatory deductions)
+    # Taxable income (gross salary minus mandatory deductions) - per pay period
     taxable_income = gross - total_mandatory
     
-    # Compute income tax using the withholding tax function
-    income_tax_decimal = Decimal(str(compute_withholding_tax(float(taxable_income))))
+    # For tax calculation, convert to monthly equivalent
+    # Additional deductions are per pay period, so convert them to monthly first
+    monthly_additional = additional / conversion_factor if conversion_factor != Decimal('0') else additional
+    monthly_taxable_income = monthly_gross_decimal - (monthly_sss + monthly_philhealth + monthly_pagibig) - monthly_additional
+    monthly_income_tax = Decimal(str(compute_withholding_tax(float(monthly_taxable_income))))
     
-    # Total deductions
+    # Convert tax back to per-pay-period
+    income_tax_decimal = monthly_income_tax * conversion_factor
+    
+    # Total deductions (per pay period)
     total_deductions = total_mandatory + income_tax_decimal
     
-    # Net pay
+    # Net pay (per pay period)
     net_pay = gross - total_deductions
     
     return {
         'gross_salary': float(gross),
+        'payment_frequency': payment_frequency,
+        'monthly_gross_salary': float(monthly_gross_decimal),
         'sss_contribution': float(sss),
         'philhealth_contribution': float(philhealth),
         'pagibig_contribution': float(pagibig),

@@ -131,11 +131,17 @@ class MonthlyTrendChart(BaseModel):
 
 # Salary Computation Schemas (TRAIN Law)
 class SalaryComputationRequest(BaseModel):
-    gross_salary: float = Field(..., gt=0, description="Monthly gross salary")
+    gross_salary: float = Field(..., gt=0, description="Gross salary amount")
+    payment_frequency: Literal["monthly", "semi-monthly", "bi-weekly"] = Field(
+        "monthly", 
+        description="Payment frequency: monthly (12 pay periods), semi-monthly (24 pay periods), or bi-weekly (26 pay periods)"
+    )
     additional_deductions: float = Field(0.0, ge=0, description="Additional deductions (loans, etc.)")
 
 class SalaryComputationResponse(BaseModel):
     gross_salary: float
+    payment_frequency: str
+    monthly_gross_salary: float = Field(..., description="Monthly equivalent of gross salary")
     sss_contribution: float
     philhealth_contribution: float
     pagibig_contribution: float
@@ -148,3 +154,20 @@ class SalaryComputationResponse(BaseModel):
     
     class Config:
         from_attributes = True
+
+# Budget AI Analysis Schemas
+class ExpenseItem(BaseModel):
+    name: str
+    amount: float
+
+class BudgetAnalysisRequest(BaseModel):
+    net_pay: float = Field(..., gt=0, description="Monthly net pay after deductions")
+    expenses: List[ExpenseItem] = Field(..., description="List of monthly expenses")
+    total_expenses: float = Field(..., ge=0, description="Total monthly expenses")
+    savings: float = Field(..., description="Remaining savings after expenses")
+    savings_rate: float = Field(..., description="Percentage of income saved")
+
+class BudgetAnalysisResponse(BaseModel):
+    assessment: str = Field(..., description="AI assessment of the budget situation")
+    recommendations: List[str] = Field(..., description="Recommendations for improving budgeting")
+    expense_questions: List[str] = Field(..., description="Questions about potential missing expenses")

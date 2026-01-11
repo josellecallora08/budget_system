@@ -2,7 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import type { SalaryComputationResponse } from '@/lib/api';
+import type { SalaryComputationResponse, BudgetAnalysisResponse } from '@/lib/api';
+import { computationApi } from '@/lib/api';
+import { storage } from '@/lib/storage';
 
 interface Expense {
   id: string;
@@ -17,19 +19,45 @@ export default function BudgetPage() {
   const [expenseName, setExpenseName] = useState('');
   const [expenseAmount, setExpenseAmount] = useState('');
   const [budgetSummary, setBudgetSummary] = useState<any>(null);
+  const [aiAnalysis, setAiAnalysis] = useState<BudgetAnalysisResponse | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
 
+  // Load data from localStorage on mount
   useEffect(() => {
-    const stored = sessionStorage.getItem('salaryResult');
-    if (stored) {
-      try {
-        const result = JSON.parse(stored);
-        setSalaryResult(result);
-      } catch (e) {
-        console.error('Failed to parse salary result');
+    // Try to load from localStorage first (persistent storage)
+    const storedSalary = storage.getSalaryResult();
+    if (storedSalary) {
+      setSalaryResult(storedSalary);
+    } else {
+      // Fallback to sessionStorage for backward compatibility
+      const sessionStored = sessionStorage.getItem('salaryResult');
+      if (sessionStored) {
+        try {
+          const result = JSON.parse(sessionStored);
+          setSalaryResult(result);
+          // Migrate to localStorage
+          storage.saveSalaryResult(result);
+        } catch (e) {
+          console.error('Failed to parse salary result');
+          router.push('/');
+        }
+      } else {
+        // No salary result found, redirect to home
         router.push('/');
       }
-    } else {
-      router.push('/');
+    }
+
+    // Load expenses from localStorage
+    const storedExpenses = storage.getBudgetExpenses();
+    if (storedExpenses && storedExpenses.length > 0) {
+      setExpenses(storedExpenses);
+    }
+
+    // Load budget summary from localStorage
+    const storedSummary = storage.getBudgetSummary();
+    if (storedSummary) {
+      setBudgetSummary(storedSummary);
     }
   }, [router]);
 
@@ -46,15 +74,22 @@ export default function BudgetPage() {
       amount: parseFloat(expenseAmount),
     };
 
-    setExpenses([...expenses, newExpense]);
+    const updatedExpenses = [...expenses, newExpense];
+    setExpenses(updatedExpenses);
+    // Save to localStorage
+    storage.saveBudgetExpenses(updatedExpenses);
     setExpenseName('');
     setExpenseAmount('');
   };
 
   const handleRemoveExpense = (id: string) => {
-    setExpenses(expenses.filter(exp => exp.id !== id));
+    const updatedExpenses = expenses.filter(exp => exp.id !== id);
+    setExpenses(updatedExpenses);
+    // Save to localStorage
+    storage.saveBudgetExpenses(updatedExpenses);
     if (budgetSummary) {
       setBudgetSummary(null);
+      storage.clearBudgetSummary();
     }
   };
 
@@ -69,14 +104,50 @@ export default function BudgetPage() {
     const savings = netPay - totalExpenses;
     const savingsRate = (savings / netPay) * 100;
 
-    setBudgetSummary({
+    const summary = {
       netPay,
       expenses: expenses,
       totalExpenses,
       savings,
       savingsRate,
       recommendation: getRecommendation(savingsRate, totalExpenses, netPay),
-    });
+    };
+
+    setBudgetSummary(summary);
+    // Save to localStorage
+    storage.saveBudgetSummary(summary);
+    // Clear previous AI analysis
+    setAiAnalysis(null);
+    setAiError(null);
+  };
+
+  const handleGetAiAnalysis = async () => {
+    if (!budgetSummary || !salaryResult) {
+      return;
+    }
+
+    setAiLoading(true);
+    setAiError(null);
+
+    try {
+      const analysis = await computationApi.analyzeBudget({
+        net_pay: budgetSummary.netPay,
+        expenses: budgetSummary.expenses.map((exp: Expense) => ({
+          name: exp.name,
+          amount: exp.amount,
+        })),
+        total_expenses: budgetSummary.totalExpenses,
+        savings: budgetSummary.savings,
+        savings_rate: budgetSummary.savingsRate,
+      });
+
+      setAiAnalysis(analysis);
+    } catch (err: any) {
+      console.error('Failed to get AI analysis:', err);
+      setAiError(err.response?.data?.detail || 'Failed to get AI analysis. Please try again.');
+    } finally {
+      setAiLoading(false);
+    }
   };
 
   const getRecommendation = (savingsRate: number, expenses: number, netPay: number) => {
@@ -335,6 +406,96 @@ export default function BudgetPage() {
                 }`}>
                   <h4 className="font-bold text-xl mb-2">{budgetSummary.recommendation.message}</h4>
                   <p className="text-gray-700">{budgetSummary.recommendation.advice}</p>
+                </div>
+
+                {/* AI Analysis Section */}
+                <div className="bg-gradient-to-br from-indigo-50 to-purple-50 p-6 rounded-xl border-2 border-indigo-200">
+                  <div className="flex items-center justify-between mb-4">
+                    <h4 className="font-bold text-xl text-gray-900 flex items-center">
+                      <svg className="w-6 h-6 mr-2 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                      </svg>
+                      AI Budget Advisor
+                    </h4>
+                    {!aiAnalysis && !aiLoading && (
+                      <button
+                        onClick={handleGetAiAnalysis}
+                        className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors font-medium text-sm"
+                      >
+                        Get AI Analysis
+                      </button>
+                    )}
+                  </div>
+
+                  {aiLoading && (
+                    <div className="text-center py-8">
+                      <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+                      <p className="mt-4 text-gray-600">Analyzing your budget with AI...</p>
+                    </div>
+                  )}
+
+                  {aiError && (
+                    <div className="p-4 bg-red-50 border border-red-200 rounded-lg">
+                      <p className="text-red-800 text-sm">{aiError}</p>
+                      <button
+                        onClick={handleGetAiAnalysis}
+                        className="mt-2 text-red-600 hover:text-red-700 text-sm font-medium underline"
+                      >
+                        Try again
+                      </button>
+                    </div>
+                  )}
+
+                  {aiAnalysis && (
+                    <div className="space-y-6 animate-fadeIn">
+                      {/* Assessment */}
+                      <div className="bg-white p-4 rounded-lg border border-indigo-100">
+                        <h5 className="font-semibold text-gray-900 mb-2">Budget Assessment</h5>
+                        <p className="text-gray-700 leading-relaxed">{aiAnalysis.assessment}</p>
+                      </div>
+
+                      {/* Recommendations */}
+                      <div className="bg-white p-4 rounded-lg border border-indigo-100">
+                        <h5 className="font-semibold text-gray-900 mb-3">Recommendations</h5>
+                        <ul className="space-y-2">
+                          {aiAnalysis.recommendations.map((rec, index) => (
+                            <li key={index} className="flex items-start">
+                              <span className="text-indigo-600 mr-2">•</span>
+                              <span className="text-gray-700">{rec}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      {/* Expense Questions */}
+                      <div className="bg-white p-4 rounded-lg border border-indigo-100">
+                        <h5 className="font-semibold text-gray-900 mb-3">Expenses You Might Have Forgotten</h5>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                          {aiAnalysis.expense_questions.map((question, index) => (
+                            <div key={index} className="flex items-start p-2 bg-purple-50 rounded-lg">
+                              <svg className="w-4 h-4 text-purple-600 mr-2 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                              </svg>
+                              <span className="text-sm text-gray-700">{question}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={handleGetAiAnalysis}
+                        className="w-full px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors font-medium text-sm"
+                      >
+                        Refresh Analysis
+                      </button>
+                    </div>
+                  )}
+
+                  {!aiAnalysis && !aiLoading && !aiError && (
+                    <p className="text-gray-600 text-sm">
+                      Get personalized budget advice and suggestions for expenses you might have forgotten.
+                    </p>
+                  )}
                 </div>
 
                 <div className="bg-gradient-to-r from-purple-50 via-pink-50 to-indigo-50 p-6 rounded-xl border border-purple-200">

@@ -1,6 +1,12 @@
 from fastapi import APIRouter, HTTPException
-from schemas import SalaryComputationRequest, SalaryComputationResponse
+from schemas import (
+    SalaryComputationRequest, 
+    SalaryComputationResponse,
+    BudgetAnalysisRequest,
+    BudgetAnalysisResponse
+)
 import tax_computation
+import ai_service
 
 router = APIRouter(prefix="/compute", tags=["salary-computation"])
 
@@ -26,6 +32,7 @@ def compute_salary(request: SalaryComputationRequest):
     try:
         breakdown = tax_computation.compute_salary_breakdown(
             gross_salary=request.gross_salary,
+            payment_frequency=request.payment_frequency,
             additional_deductions=request.additional_deductions
         )
         
@@ -97,3 +104,46 @@ def get_tax_brackets():
             }
         }
     }
+
+@router.post("/budget-analysis", response_model=BudgetAnalysisResponse)
+def analyze_budget_ai(request: BudgetAnalysisRequest):
+    """
+    Analyze budget using AI and provide feedback, recommendations, and expense suggestions
+    
+    This endpoint uses Groq AI to:
+    - Assess the current budget situation
+    - Provide actionable recommendations for better budgeting
+    - Suggest common expenses the user might have forgotten
+    
+    Requires GROQ_API_KEY environment variable to be set.
+    """
+    try:
+        # Convert expense items to dict format expected by AI service
+        expenses_dict = [{"name": exp.name, "amount": exp.amount} for exp in request.expenses]
+        
+        # Call AI service for analysis
+        ai_result = ai_service.analyze_budget(
+            net_pay=request.net_pay,
+            expenses=expenses_dict,
+            total_expenses=request.total_expenses,
+            savings=request.savings,
+            savings_rate=request.savings_rate
+        )
+        
+        return BudgetAnalysisResponse(
+            assessment=ai_result.get("assessment", ""),
+            recommendations=ai_result.get("recommendations", []),
+            expense_questions=ai_result.get("expense_questions", [])
+        )
+    
+    except ValueError as e:
+        # GROQ_API_KEY not set
+        raise HTTPException(
+            status_code=500,
+            detail=f"AI service configuration error: {str(e)}. Please set GROQ_API_KEY environment variable."
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error analyzing budget: {str(e)}"
+        )
